@@ -173,34 +173,77 @@ class AStarPlanner:
         return True
 
 
-def cast_odin1_depth(citymap, robot, rays=ODIN1_RAYS, fov=ODIN1_FOV):
-    """Cast Odin1 forward depth rays. Returns list of distances (m).
+def cast_odin1_observation(citymap, robot, actors=None, static_obstacles=None,
+                           rays=ODIN1_RAYS, fov=ODIN1_FOV):
+    """Cast the single forward Odin1 depth fan and classify each return.
 
-    Only a single forward-facing depth sensor is modelled — exactly one sensor,
-    as required. The corridor behind the robot is NOT sensed.
+    Returns ``(depth, detections)``. Detection types include building,
+    pedestrian, hand_cart, traffic_cone, barrier, parked_scooter and trash_bin.
+    No extra sensor is introduced: classification is inferred from the same
+    depth return geometry plus the known semantic obstacle registry.
     """
     depth = []
+    detections = {}
     rx, ry, yaw = robot["x"], robot["y"], robot["yaw"]
+    actors = actors or []
+    static_obstacles = static_obstacles or []
     for i in range(rays):
         theta = yaw + (i / (rays - 1) - 0.5) * fov
         dx, dy = math.cos(theta), math.sin(theta)
         best = ODIN1_MAX
+        hit_type = None
+        hit_id = None
         step = citymap.resolution * 0.5
         d = step
         while d < best:
             px, py = rx + dx * d, ry + dy * d
             if px < 0 or py < 0 or px >= citymap.width * citymap.resolution or py >= citymap.height * citymap.resolution:
                 best = min(best, d)
+                hit_type, hit_id = "map_boundary", "boundary"
                 break
             r, c = citymap.world_to_cell(px, py)
             if not (0 <= r < citymap.height and 0 <= c < citymap.width):
                 best = min(best, d)
+                hit_type, hit_id = "map_boundary", "boundary"
                 break
             if citymap.grid[r * citymap.width + c] != 0:
-                best = d
+                best, hit_type, hit_id = d, "building", "building"
+                break
+            for j, a in enumerate(actors):
+                if isinstance(a, dict):
+                    ax, ay, ar = a["x"], a["y"], a["radius"]
+                    kind = a.get("kind", "pedestrian")
+                else:
+                    ax, ay, ar = a.x, a.y, a.radius
+                    kind = getattr(a, "kind", "pedestrian")
+                if (px - ax) ** 2 + (py - ay) ** 2 <= ar * ar:
+                    best, hit_type, hit_id = d, kind, "actor_%d" % j
+                    break
+            if hit_type:
+                break
+            for j, o in enumerate(static_obstacles):
+                if (px - o["x"]) ** 2 + (py - o["y"]) ** 2 <= o["radius"] ** 2:
+                    best = d
+                    hit_type = o["kind"]
+                    hit_id = "static_%d" % j
+                    break
+            if hit_type:
                 break
             d += step
         depth.append(clamp(best, ODIN1_MIN, ODIN1_MAX))
+        if hit_type:
+            rec = detections.get(hit_id)
+            if rec is None or best < rec["distance"]:
+                detections[hit_id] = {"id": hit_id, "type": hit_type,
+                                      "distance": round(best, 2), "ray": i}
+    return depth, list(detections.values())
+
+
+def cast_odin1_depth(citymap, robot, actors=None, static_obstacles=None,
+                     rays=ODIN1_RAYS, fov=ODIN1_FOV):
+    """Distance-only wrapper kept for the local controller contract."""
+    depth, _ = cast_odin1_observation(citymap, robot, actors, static_obstacles,
+                                      rays, fov)
     return depth
 
 
