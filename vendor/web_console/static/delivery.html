@@ -49,6 +49,13 @@
   button:hover { background:#303b49; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   .status-line { color:var(--muted); font-size:12px; margin-top:8px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; background:#0d1117; border:1px solid var(--line); border-radius:8px; display:block; }
+  .sensor-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:10px 0; }
+  .sensor { background:#111923; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11.5px; }
+  .sensor .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .sensor .on { background:var(--ok); }  .sensor .off { background:#58606d; }
+  .chip { padding:2px 8px; border-radius:999px; background:#1a3350; color:var(--accent); font-size:11px; }
+  .eta { color:var(--gold); }
 </style>
 </head>
 <body>
@@ -56,7 +63,8 @@
   <h1>🛵 配送调度中心</h1>
   <span class="sub">Odin City Delivery · 仅 Odin1 单传感器 · Coco 配送小车 800×550×700mm</span>
   <span class="spacer"></span>
-  <a class="btn" href="/">← 返回 ONS2 原生控制台</a>
+  <a class="btn" href="/">ONS2 原生控制台</a>
+  <a class="btn" href="/city3d">3D 城市视图</a>
 </header>
 
 <div class="metrics">
@@ -88,13 +96,21 @@
   </div>
 
   <div class="panel">
-    <h2>运行说明</h2>
-    <div style="line-height:1.9;color:var(--muted);font-size:13px">
-      <p>🤖 <b style="color:var(--text)">载体</b>：Coco 风格小型轮式配送机器人，车身 800×550×700 mm，差速底盘（不可侧移）。</p>
-      <p>👁️ <b style="color:var(--text)">感知</b>：<b style="color:var(--accent)">仅 Odin1 一个传感器</b>——90° 前向深度相机（40 射线，0.2–8 m），无激光雷达、无 GPS、无环视相机。</p>
-      <p>🧭 <b style="color:var(--text)">导航</b>：A* 全局路径（对应 ONS2 map_planner）+ 前向深度安全修正（对应 NeuPAN/SRU 局部层），卡死自动脱困。</p>
-      <p>📦 <b style="color:var(--text)">业务</b>：订单自动生成 → 接单 → 到店取餐 → 配送 → 送达，映射为 ONS2 多航点任务（取餐点/送达点）。</p>
-      <p>🌐 <b style="color:var(--text)">控制台</b>：本页为业务看板；<a href="/" style="color:var(--accent)">ONS2 原生控制台</a>可直接点选航点、急停、遥控、切换规划器。</p>
+    <h2>Odin1 单传感器感知 <span class="chip" id="plannerChip">NeuPAN</span></h2>
+    <canvas id="odinCanvas" width="320" height="160"></canvas>
+    <div class="sensor-grid">
+      <div class="sensor"><span class="dot on"></span>Odin1 深度：启用</div>
+      <div class="sensor"><span class="dot off"></span>激光雷达：禁用</div>
+      <div class="sensor"><span class="dot off"></span>GPS：禁用</div>
+      <div class="sensor"><span class="dot off"></span>环视相机：禁用</div>
+    </div>
+    <div class="status-line" id="odinLine">--</div>
+    <div class="status-line eta" id="etaLine">--</div>
+    <h2 style="margin-top:12px">运行说明</h2>
+    <div style="line-height:1.7;color:var(--muted);font-size:12px">
+      <p>🤖 载体：Coco 风格配送小车，800×550×700 mm，差速底盘（不可侧移）。</p>
+      <p>👁️ 感知：仅 Odin1 前向深度相机（90°、40 射线、0.2–8 m），动态行人与手推车也只通过该传感器发现。</p>
+      <p>🧭 导航：A* 全局规划 + NeuPAN 安全层 / SRU-Odin 循环策略（在原生控制台切换）。</p>
     </div>
     <div style="margin-top:auto">
       <h2>车辆姿态</h2>
@@ -107,14 +123,57 @@
 var API='/api/state', autoMode=true;
 var STATE={IDLE:'空闲',NAVIGATING:'导航中',DWELLING:'停留中',PAUSED:'已暂停',RECOVERING:'脱困中',COMPLETED:'已完成',CANCELLED:'已取消'};
 function fmt(n,d){return Number(n||0).toFixed(d==null?1:d)}
+function drawOdin(sen, pose){
+  var c=document.getElementById('odinCanvas'), g=c.getContext('2d');
+  var depth=(sen&&sen.depth)||[];
+  g.fillStyle='#0d1117'; g.fillRect(0,0,c.width,c.height);
+  if(!depth.length) return;
+  var cx=c.width/2, cy=c.height-18, maxR=c.height-34, scale=maxR/8;
+  // range arcs within the 90 degree forward fan
+  for(var ring=2; ring<=8; ring+=2){
+    g.strokeStyle='rgba(139,150,165,0.16)'; g.lineWidth=1;
+    g.beginPath(); g.arc(cx,cy,ring*scale,-Math.PI/2-Math.PI/4,-Math.PI/2+Math.PI/4); g.stroke();
+  }
+  // Odin1 rays: near=red, medium=gold, far=green
+  var n=depth.length;
+  for(var i=0;i<n;i++){
+    var theta=(-0.5+i/(n-1))*Math.PI/2;      // body angle, positive = left
+    var sa=-Math.PI/2-theta;
+    var d=Math.max(0.2,Math.min(8,Number(depth[i])||8));
+    var len=maxR*(d/8);
+    g.strokeStyle=d<1?'rgba(248,81,73,0.85)':(d<2.5?'rgba(227,179,65,0.8)':'rgba(63,185,80,0.55)');
+    g.lineWidth=1.1;
+    g.beginPath(); g.moveTo(cx,cy); g.lineTo(cx+Math.cos(sa)*len,cy+Math.sin(sa)*len); g.stroke();
+  }
+  // dynamic actors inside the forward fan (Odin1-only detections)
+  var yaw=pose.yaw||0;
+  ((sen&&sen.actors)||[]).forEach(function(a){
+    var dx=a.x-pose.x, dy=a.y-pose.y;
+    var bx=Math.cos(yaw)*dx+Math.sin(yaw)*dy;
+    var by=-Math.sin(yaw)*dx+Math.cos(yaw)*dy;
+    if(bx<=0||bx>9||Math.abs(Math.atan2(by,bx))>Math.PI/4) return;
+    var sx=cx-by*scale, sy=cy-bx*scale;
+    g.fillStyle=a.kind==='hand_cart'?'#e3b341':'#f85149';
+    g.beginPath(); g.arc(sx,sy,Math.max(3,(a.radius||0.24)*scale),0,2*Math.PI); g.fill();
+  });
+  // robot body: 800 x 550 mm differential chassis
+  g.fillStyle='#2f81f7'; g.fillRect(cx-9,cy-11,18,22);
+  g.fillStyle='#e6e9ef'; g.fillRect(cx-2,cy-15,4,5);
+  g.fillStyle='#8b96a5'; g.font='10px sans-serif';
+  g.fillText('Odin1 前向 90° / '+n+' 射线',8,14);
+  g.fillText('近 0.2m',8,c.height-5);
+  g.fillText('远 8m',c.width-46,c.height-5);
+}
 function refresh(){
   fetch(API,{cache:'no-store'}).then(function(r){return r.json()}).then(function(S){
     var biz=S.system_health.delivery, st=S.mission.status;
+    var nav=S.navigation||{}, sen=S.sensing||{};
     document.getElementById('mDone').textContent=biz.completed;
     document.getElementById('mRev').textContent=fmt(biz.revenue,0);
     document.getElementById('mDist').textContent=fmt(biz.distance_m,0);
     document.getElementById('mPending').textContent=biz.orders.filter(function(o){return o.status==='PENDING'}).length;
     document.getElementById('mState').textContent=STATE[st.state]||st.state;
+    document.getElementById('plannerChip').textContent=nav.planner==='sru'?'SRU-Odin':'NeuPAN';
     autoMode=biz.auto_mode!==false;
     document.getElementById('autoBtn').textContent='自动接单：'+(autoMode?'开':'关');
     var act=biz.active_order;
@@ -123,20 +182,27 @@ function refresh(){
         '<span class="oid">'+act.id+'</span> &nbsp; <span class="badge '+act.status+'">'+act.status+'</span>'+
         '<div class="route"><span class="node">📍 '+act.shop_name+'</span><span class="arrow">→</span>'+
         '<span class="node">🏠 '+act.customer_name+'</span></div>'+
-        '<div style="color:var(--muted);font-size:12px;margin-top:8px">'+act.items+' · ¥'+act.amount+'</div>';
+        '<div style="color:var(--muted);font-size:12px;margin-top:8px">'+act.items+' · ¥'+act.amount+
+        ' · 剩余 '+fmt(act.remaining_m,1)+' m · 预计 '+fmt(act.eta_sec,0)+' s</div>';
     } else {
       document.getElementById('activeDetail').textContent='暂无进行中的订单（机器人空闲或配送刚完成）';
     }
+    document.getElementById('etaLine').textContent=act?
+      ('当前订单 '+act.id+' · 预计 '+fmt(act.eta_sec,0)+' s 后送达'):'当前无配送中订单';
     var rows=biz.orders.map(function(o){
       return '<tr><td>'+o.id+'</td><td>'+o.shop_name+' → '+o.customer_name+'</td><td>'+o.items+
         '</td><td>¥'+o.amount+'</td><td><span class="badge '+o.status+'">'+o.status+'</span></td></tr>';
     }).join('');
     document.getElementById('orderRows').innerHTML=rows;
+    document.getElementById('odinLine').textContent=
+      '最近深度 '+fmt(sen.min_depth_m,2)+' m | 动态障碍 '+((sen.actors||[]).length)+
+      ' | 近距会车 '+(sen.actor_near_misses||0)+' | 车体净距 '+fmt(sen.actor_min_gap_m,2)+' m';
     document.getElementById('statusLine').textContent=
       '任务状态: '+st.state+' | 航点 '+(st.total_waypoints?(st.current_waypoint_idx+1)+'/'+st.total_waypoints:'--')+
-      ' | 距目标 '+fmt(st.distance_to_target_m,2)+' m | 碰撞 '+biz.collisions;
+      ' | 距目标 '+fmt(st.distance_to_target_m,2)+' m | 规划器 '+(nav.planner||'--')+' | 碰撞 '+biz.collisions;
     document.getElementById('poseLine').textContent=
       'x='+fmt(S.pose.x,2)+'  y='+fmt(S.pose.y,2)+'  yaw='+fmt(S.pose.yaw_deg,1)+'°';
+    drawOdin(sen,S.pose);
   }).catch(function(){});
 }
 function order(action){
