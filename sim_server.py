@@ -74,6 +74,8 @@ class ConsoleHub:
                 "pose": pose,
                 "map": self.map_meta,
                 "mission": mission,
+                "navigation": s["navigation"],
+                "sensing": s["sensing"],
                 "safety": {
                     "alarm": False, "alarm_message": "正常", "buzzer_muted": False,
                     "force_monitor": False, "window_sec": 30, "stall_radius_m": 0.2,
@@ -106,6 +108,9 @@ class ConsoleHub:
 
     def nav_command(self, action):
         # ONS2 routes e-stop through /api/nav/command as well.
+        if action in ("reset_hidden_state", "reset_memory", "reset_sru"):
+            self.world.sru.reset()
+            return {"ok": True, "message": "SRU 循环记忆已复位"}
         if action in ("estop", "emergency_stop"):
             self.world.estop = True
             return {"ok": True, "message": "急停已锁定"}
@@ -131,7 +136,13 @@ class ConsoleHub:
             # "Starting the stack" = enable auto order dispatch + clear e-stop.
             self.world.estop = False
             self.world.auto_mode = True
-            return {"ok": True, "message": "导航栈已启动（配送模式）"}
+            planner_res = self.world.set_planner(planner, sru_policy)
+            mode_res = self.world.set_nav_mode(navigation_mode)
+            return {
+                "ok": True,
+                "message": "导航栈已启动：{} / {} / {}".format(
+                    planner_res["planner"], planner_res["sru_policy"], mode_res["mode"]),
+            }
 
     def stack_stop(self):
         with self.lock:
@@ -139,17 +150,73 @@ class ConsoleHub:
             return {"ok": True, "message": "导航栈已停止"}
 
     def stack_state(self):
+        # Match the official ONS2 /api/stack/state contract consumed by the
+        # unmodified web_console front-end (maps/sru_policies are objects).
+        running = self.world.auto_mode and not self.world.estop
         return {
-            "ok": True, "running": self.world.auto_mode and not self.world.estop,
+            "ok": True,
+            "state": "running" if running else "stopped",
+            "tmux": True,
+            "running": running,
             "active_map": "city_block",
-            "maps": ["city_block"],
+            "maps": [{"name": "city_block", "reloc": False}],
             "modes": ["replan_periodic", "escape", "neupan_only"],
             "planners": ["neupan", "sru"],
-            "sru_policies": ["main", "conservative"],
+            "sru_policies": [
+                {"name": "main", "available": True},
+                {"name": "conservative", "available": True},
+            ],
+            "active_planner": self.world.planner,
+            "active_sru_policy": self.world.sru_policy,
+            "active_mode": self.world.nav_mode,
+            "log": [
+                "[OK] map_server: city_block.pgm",
+                "[OK] odin1 depth: single forward sensor",
+                "[OK] local planner: {}".format(self.world.planner),
+            ],
         }
 
     def safety_control(self, req):
         return {"ok": True, "safety": self.get_snapshot()["safety"]}
+
+    # ---- semantic 3D city metadata for the /city3d view ------------------
+    def city_snapshot(self):
+        with self.lock:
+            m = self.world.m
+            return {
+                "ok": True,
+                "resolution": m.resolution,
+                "width_m": m.width * m.resolution,
+                "height_m": m.height * m.resolution,
+                "h_roads": list(m.h_roads),
+                "v_roads": list(m.v_roads),
+                "lane_offset": m.lane_offset,
+                "buildings": [dict(b) for b in m.buildings],
+                "crosswalks": [dict(c) for c in m.crosswalks],
+                "traffic_lights": self.world.traffic.lights_state(self.world.sim_time),
+                "static_obstacles": [dict(o) for o in m.static_obstacles],
+                "landmarks": {k: list(v) for k, v in m.landmarks.items()},
+                "robot_dimensions": {"length": 0.80, "width": 0.55, "height": 0.70},
+            }
+
+    def task_api(self, req):
+        with self.lock:
+            action = req.get("action", "")
+            w = self.world
+            if action == "add":
+                try:
+                    task = w.add_task(req["x"], req["y"],
+                                      req.get("kind", "POINT"), req.get("name", ""))
+                except (KeyError, TypeError, ValueError):
+                    return {"ok": False, "message": "x/y 参数无效"}
+                return {"ok": True, "task": task, "queue": w.task_list()}
+            if action == "list":
+                return {"ok": True, **w.task_list()}
+            if action == "remove":
+                return w.remove_task(req.get("id", ""))
+            if action == "clear":
+                return w.clear_tasks()
+            return {"ok": False, "message": "未知任务操作"}
 
     def topic_types(self):
         return {"/map": ["nav_msgs/OccupancyGrid"],
@@ -176,6 +243,9 @@ class ConsoleHub:
             if action == "auto_off":
                 w.auto_mode = False
                 return {"ok": True, "message": "自动接单已关闭"}
+            if action == "auto_toggle":
+                w.auto_mode = not w.auto_mode
+                return {"ok": True, "message": "自动接单：" + ("开" if w.auto_mode else "关")}
             return {"ok": False, "message": "未知订单操作"}
 
 
@@ -217,6 +287,8 @@ def make_handler(hub):
                                   [("ETag", '"{}"'.format(hub.map_meta["version"]))])
             if p == "/api/stack/state":
                 return self._json(hub.stack_state())
+            if p == "/api/city":
+                return self._json(hub.city_snapshot())
             if p == "/api/record/state":
                 return self._json({"ok": True, "recording": False, "presets": {}})
             if p == "/api/record/topics":
@@ -227,9 +299,10 @@ def make_handler(hub):
                 self.send_response(204)
                 self.end_headers()
                 return
-            if p == "/delivery":
-                # Extended delivery dashboard (same console styling).
-                path = os.path.join(os.path.dirname(STATIC_INDEX), "delivery.html")
+            if p in ("/delivery", "/city3d"):
+                # Extended delivery dashboard / 3D city view.
+                name = "delivery.html" if p == "/delivery" else "city3d.html"
+                path = os.path.join(os.path.dirname(STATIC_INDEX), name)
                 if os.path.exists(path):
                     with open(path, "rb") as f:
                         return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -273,6 +346,8 @@ def make_handler(hub):
                 return self._json({"ok": True})
             if p == "/api/order":
                 return self._json(hub.order_api(req.get("action", "")))
+            if p == "/api/task":
+                return self._json(hub.task_api(req))
             return self._json({"ok": False, "error": "Not Found"}, 404)
 
     return Handler
@@ -287,7 +362,7 @@ def main():
     hub = ConsoleHub(speed=args.speed)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(hub))
     print("ONS2 Web Console (simulation backend) on http://localhost:{}".format(args.port))
-    print("Official UI: http://localhost:{}  |  Delivery dashboard: http://localhost:{}/delivery".format(args.port, args.port))
+    print("Official UI: http://localhost:{}  |  Delivery: /delivery  |  3D City: /city3d".format(args.port))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
