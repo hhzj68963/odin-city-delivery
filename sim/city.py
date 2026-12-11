@@ -6,6 +6,7 @@ Pure standard library (no numpy / PIL / yaml).
 """
 import math
 import os
+import random
 import struct
 import zlib
 
@@ -28,6 +29,12 @@ class CityMap:
         self.landmarks = {}
         self.roads = []
         self.buildings = []
+        self.crosswalks = []
+        self.traffic_lights = []
+        self.static_obstacles = []
+        self.lane_offset = 0.80  # right-hand lane centre offset from road centre
+        self.h_roads = []
+        self.v_roads = []
         self._generate()
 
     # ---- coordinates --------------------------------------------------------
@@ -101,8 +108,63 @@ class CityMap:
                     for r in range(self.height):
                         self.grid[r * self.width + c] = FREE
         # Small plazas / parks.
-        for px, py, pr in [(9.0, 7.0, 1.6), (22.5, 13.0, 1.5), (15.5, 19.0, 1.6)]:
+        plazas = [(9.0, 7.0, 1.6), (22.5, 13.0, 1.5), (15.5, 19.0, 1.6)]
+        for px, py, pr in plazas:
             self._carve_disc(px, py, pr)
+
+        # Visual 3D building stock between roads (not part of the navigation grid).
+        rng = random.Random(20261211)
+        self.buildings = []
+        for i in range(len(h_roads) - 1):
+            for j in range(len(v_roads) - 1):
+                x0 = v_roads[j] + road_w / 2 + 0.35
+                x1 = v_roads[j + 1] - road_w / 2 - 0.35
+                y0 = h_roads[i] + road_w / 2 + 0.35
+                y1 = h_roads[i + 1] - road_w / 2 - 0.35
+                if x1 - x0 < 2.0 or y1 - y0 < 2.0:
+                    continue
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                if any((cx - px) ** 2 + (cy - py) ** 2 < (pr + 1.2) ** 2
+                       for px, py, pr in plazas):
+                    continue
+                if (i + j) % 2 == 0:
+                    rects = [(x0, y0, x1 - x0, y1 - y0)]
+                else:
+                    mid = (x0 + x1) / 2
+                    rects = [(x0, y0, mid - x0 - 0.15, y1 - y0),
+                             (mid + 0.15, y0, x1 - mid - 0.15, y1 - y0)]
+                for bx, by, bw, bd in rects:
+                    self.buildings.append({
+                        "x": round(bx, 2), "y": round(by, 2),
+                        "w": round(bw, 2), "d": round(bd, 2),
+                        "h": round(rng.uniform(6.0, 18.0), 1),
+                    })
+
+        # Crosswalks and signalised intersections for the L4 rule layer.
+        self.crosswalks = []
+        for ry in h_roads:
+            for rx in v_roads:
+                for off in (-1.8, 1.8):
+                    self.crosswalks.append({"x": round(rx + off, 2), "y": ry,
+                                            "w": 0.9, "d": road_w, "axis": "NS"})
+                    self.crosswalks.append({"x": rx, "y": round(ry + off, 2),
+                                            "w": road_w, "d": 0.9, "axis": "EW"})
+        self.traffic_lights = []
+        for i, ry in enumerate(h_roads):
+            for j, rx in enumerate(v_roads):
+                self.traffic_lights.append({
+                    "x": rx, "y": ry, "cycle": 24.0, "ns_green": 12.0,
+                    "offset": (i * 3 + j * 5) % 12,
+                })
+
+        # Classified static obstacles beside lanes (not blocking right-hand lanes).
+        self.static_obstacles = [
+            {"kind": "traffic_cone", "x": 7.4, "y": 2.15, "radius": 0.16, "height": 0.5},
+            {"kind": "barrier", "x": 17.2, "y": 11.55, "radius": 0.34, "height": 0.8},
+            {"kind": "parked_scooter", "x": 23.8, "y": 17.65, "radius": 0.26, "height": 1.1},
+            {"kind": "trash_bin", "x": 10.8, "y": 23.65, "radius": 0.22, "height": 0.9},
+            {"kind": "traffic_cone", "x": 20.6, "y": 15.15, "radius": 0.16, "height": 0.5},
+        ]
 
         self.landmarks = {
             "shop_a": (8.5, 4.0), "shop_b": (15.5, 10.0), "shop_c": (22.5, 10.0),
