@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONS2 控制台</title>
+<style>
+  :root { --bg:#0f1419; --panel:#161c24; --card:#1d2530; --line:#2a3340; --text:#e6e9ef; --muted:#8b96a5;
+    --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --accent:#2f81f7; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", sans-serif; font-size: 13px; }
+  #app { display: grid; grid-template-columns: 1fr minmax(460px, 34vw); grid-template-rows: 44px 1fr; height: 100%; }
+  @media (max-width: 980px) { #app { grid-template-columns: 1fr 380px; } }
+  #bar { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  #bar .title { font-weight: 600; font-size: 14px; }
+  #bar .item { color: var(--muted); white-space: nowrap; }
+  #bar .item b { color: var(--text); font-weight: 500; }
+  #bar .spacer { flex: 1; }
+  .chip { padding: 3px 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); white-space: nowrap; }
+  .chip.ok { color: var(--ok); border-color: rgba(63,185,80,.4); }
+  .chip.warn { color: var(--warn); border-color: rgba(227,179,65,.4); }
+  .chip.bad { color: var(--bad); border-color: rgba(248,81,73,.5); background: rgba(248,81,73,.12); }
+  #mapwrap { position: relative; overflow: hidden; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #map.pan { cursor: grab; }
+  #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; pointer-events: none; }
+  #toolbar { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+  #side { overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button { background: #262f3b; color: var(--text); border: 1px solid #3a4454; border-radius: 6px;
+    padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #303b49; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: #8b1e1e; border-color: #b03a3a; color: #fff; font-weight: 600; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.big { padding: 12px; font-size: 15px; width: 100%; }
+  input[type=text], input[type=number], select { background: #0f141b; color: var(--text); border: 1px solid #3a4454;
+    border-radius: 6px; padding: 5px 7px; font-size: 12.5px; }
+  input[type=number] { width: 72px; }
+  input.wide { flex: 1; min-width: 0; }
+  label.check { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 3px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  td input { width: 60px; padding: 3px 4px; }
+  .muted { color: var(--muted); }
+  .toast { min-height: 18px; color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
+  .alarm { border-color: rgba(248,81,73,.6); background: rgba(248,81,73,.1); }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-width: 220px; margin: 4px auto; }
+  .pad button { padding: 10px 0; font-size: 16px; }
+  .pad .blank { visibility: hidden; }
+  kbd { background: #0f141b; border: 1px solid #3a4454; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  #cam { width: 100%; border-radius: 6px; background: #0a0d12; min-height: 60px; display: none; margin-top: 6px; }
+  .hidden { display: none !important; }
+  pre.log { background: #0a0d12; border: 1px solid var(--line); border-radius: 6px; padding: 6px; margin: 6px 0;
+    max-height: 190px; overflow: auto; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; color: #aab3c0; }
+  pre.log .ok { color: var(--ok); } pre.log .bad { color: var(--bad); } pre.log .warn { color: var(--warn); }
+  #topicList { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px; font-size: 12px; }
+  #topicList label { display: flex; gap: 6px; align-items: flex-start; padding: 2px 3px; min-width: 0; }
+  #topicList label input { margin-top: 2px; flex: 0 0 auto; }
+  #topicList .tname { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace;
+    word-break: break-all; white-space: normal; line-height: 1.35; }
+  #topicList .type { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; flex: 0 0 auto; max-width: 115px; margin-left: auto; }
+  .tag { font-size: 10px; border: 1px solid rgba(227,179,65,.5); color: var(--warn); border-radius: 4px; padding: 0 3px; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <span class="title">ONS2 控制台</span>
+    <span class="chip" id="linkChip">连接中</span>
+    <span class="item">位置 <b id="pos">--</b></span>
+    <span class="item">朝向 <b id="yaw">--</b></span>
+    <span class="item">地图 <b id="mapinfo">--</b></span>
+    <span class="chip" id="locChip">--</span>
+    <span class="chip bad" id="verChip" hidden>控制台版本过旧，请重启 web_console</span>
+    <span class="chip" id="estopChip" hidden>急停中</span>
+    <span class="chip" id="alarmChip" hidden>安全告警</span>
+    <span class="spacer"></span>
+    <span class="item" id="clock"></span>
+  </div>
+
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="toolbar">
+      <button id="center">居中机器人</button>
+      <button id="fit">适应地图</button>
+      <button id="pickBtn" class="on">点选航点</button>
+    </div>
+    <div id="hint">左键：点选航点（按住拖动设朝向） · 右键拖动平移 · 滚轮缩放 · 键盘 W/A/S/D/Q/E 遥控（需先接管）</div>
+  </div>
+
+  <div id="side">
+    <div class="card" id="navCard">
+      <h3>导航（SW01）<span class="chip" id="navChip" style="margin-left:8px">--</span></h3>
+      <div class="row"><span class="muted">地图</span><select id="mapSel" class="wide"></select></div>
+      <div class="row"><span class="muted">规划器</span>
+        <select id="plannerSel" class="wide">
+          <option value="neupan">NeuPAN（默认）</option>
+          <option value="sru">SRU 策略</option>
+        </select>
+      </div>
+      <div class="row hidden" id="sruRow"><span class="muted">策略</span>
+        <select id="sruSel" class="wide"></select>
+      </div>
+      <div class="row"><span class="muted">模式</span>
+        <select id="modeSel" class="wide">
+          <option value="replan_periodic">replan_periodic（默认）</option>
+          <option value="escape">escape</option>
+          <option value="neupan_only">neupan_only</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="primary" id="bNavStart" style="flex:1">启动导航</button>
+        <button class="danger" id="bNavStop" style="flex:1">停止导航</button>
+      </div>
+      <pre class="log" id="navLog"></pre>
+      <div class="toast" id="navToast"></div>
+    </div>
+
+    <div class="card" id="recCard">
+      <h3>录包<span class="chip" id="recChip" style="margin-left:8px">--</span></h3>
+      <div class="muted" id="recInfo" style="font-size:12px;margin-bottom:6px">--</div>
+      <div class="row" id="recPresets"></div>
+      <div class="row">
+        <input type="text" class="wide" id="topicFilter" placeholder="筛选话题">
+        <span class="muted" id="recSelCount" style="font-size:11.5px;white-space:nowrap">已选 0</span>
+        <button id="bTopicsRefresh">刷新</button>
+      </div>
+      <div id="topicList"></div>
+      <div class="row" style="margin-top:6px"><input type="text" class="wide" id="recCustom" placeholder="手动追加话题（空格或逗号分隔）"></div>
+      <div class="row"><input type="text" class="wide" id="recName" placeholder="录包名称（可选）"></div>
+      <div class="row">
+        <button class="primary" id="bRecStart" style="flex:1">开始录包</button>
+        <button class="danger" id="bRecStop" style="flex:1">结束录包</button>
+      </div>
+      <div class="toast" id="recToast"></div>
+    </div>
+
+    <div class="card" id="missionCard">
+      <h3>任务</h3>
+      <div class="grid2">
+        <div><span class="muted">状态</span> <b id="mState">--</b></div>
+        <div><span class="muted">进度</span> <b id="mProg">--</b></div>
+        <div><span class="muted">航点</span> <b id="mIdx">--</b></div>
+        <div><span class="muted">距目标</span> <b id="mDist">--</b></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="bPause">暂停</button>
+        <button id="bResume">恢复</button>
+        <button id="bSkip">跳过当前点</button>
+        <button id="bCancel">取消</button>
+        <button id="bHome">回起点</button>
+        <button id="bReset">重置</button>
+      </div>
+      <div class="toast" id="missionToast"></div>
+    </div>
+
+    <div class="card">
+      <h3>航点队列</h3>
+      <table>
+        <thead><tr><th>#</th><th>名称</th><th>x</th><th>y</th><th>yaw°</th><th>停留s</th><th></th></tr></thead>
+        <tbody id="wpBody"></tbody>
+      </table>
+      <div class="muted" id="wpEmpty" style="margin:6px 0">在地图上左键点击添加航点，按住拖动可设置朝向。</div>
+      <div class="row" style="margin-top:8px">
+        <label class="check"><input type="checkbox" id="loopChk"> 循环</label>
+        <label class="check"><input type="checkbox" id="tempChk"> 临时插入</label>
+      </div>
+      <div class="row">
+        <button class="primary" id="bRun">执行任务</button>
+        <button id="bClear">清空</button>
+        <button id="bExport">导出 JSON</button>
+        <button id="bImport">导入 JSON</button>
+        <input type="file" id="importFile" accept="application/json" hidden>
+      </div>
+      <div class="toast" id="wpToast"></div>
+    </div>
+
+    <div class="card" id="estopCard">
+      <h3>急停与遥控</h3>
+      <button class="danger big" id="bEstop">急停</button>
+      <div class="row" style="margin-top:8px">
+        <button id="bRelease" style="flex:1">解除急停</button>
+      </div>
+      <div class="row">
+        <button id="bTakeover" style="flex:1">开启人工接管</button>
+      </div>
+      <div class="muted" id="teleopState" style="margin-bottom:6px">接管：关闭</div>
+      <div class="row">
+        <span class="muted">线速度</span><input type="number" id="vLin" value="0.3" step="0.05" min="0" max="0.6">
+        <span class="muted">角速度</span><input type="number" id="vAng" value="0.5" step="0.05" min="0" max="0.8">
+      </div>
+      <div class="pad" id="pad">
+        <button class="blank"></button><button data-dir="fwd">▲<br><kbd>W</kbd></button><button class="blank"></button>
+        <button data-dir="left">◀<br><kbd>A</kbd></button><button data-dir="back">▼<br><kbd>S</kbd></button><button data-dir="right">▶<br><kbd>D</kbd></button>
+        <button data-dir="tlft">↺<br><kbd>Q</kbd></button><button class="blank"></button><button data-dir="trt">↻<br><kbd>E</kbd></button>
+      </div>
+      <div class="toast" id="estopToast"></div>
+    </div>
+
+    <div class="card" id="safetyCard">
+      <h3>安全监测</h3>
+      <div id="alarmText" class="muted">--</div>
+      <div class="row" style="margin-top:6px">
+        <button id="bForce">强制监测：关</button>
+        <button id="bAck">静音 60s</button>
+        <button id="bSound">开启告警声</button>
+      </div>
+      <div class="row">
+        <span class="muted">窗口s</span><input type="number" id="winSec" value="30" min="5" step="1">
+        <span class="muted">半径m</span><input type="number" id="radM" value="0.20" min="0.02" step="0.02">
+        <button id="bSafetyCfg">应用</button>
+      </div>
+    </div>
+
+    <div class="card" id="camCard">
+      <h3>相机（按需低画质高帧率取流）</h3>
+      <div class="row">
+        <button id="bCam">开启相机</button>
+        <span class="muted">帧率</span>
+        <select id="fps"><option>2</option><option>5</option><option selected>8</option><option>10</option><option>15</option></select>
+      </div>
+      <div class="muted" id="camStatus" style="font-size:12px;margin-top:6px">相机关闭</div>
+      <img id="cam" alt="">
+    </div>
+
+    <div class="card" id="intercomCard">
+      <h3>喊话（机器人扬声器）</h3>
+      <div class="row">
+        <input type="text" class="wide" id="ttsText" placeholder="输入要播报的内容">
+        <button id="bSpeak" class="primary">播报</button>
+      </div>
+      <div class="grid2" id="presets"></div>
+      <div class="row" style="margin-top:6px">
+        <button id="bMic">录音</button>
+        <button id="bFile">上传音频</button>
+        <input type="file" id="audioFile" accept="audio/*" hidden>
+      </div>
+      <div class="muted" style="font-size:12px">麦克风需要 HTTPS 或 localhost 访问。</div>
+      <div class="toast" id="intercomToast"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('map'), ctx = canvas.getContext('2d');
+  var S = null, online = false, mapImg = null, mapMeta = null, mapVersion = -1;
+  var view = { zoom: 1, ox: 0, oy: 0, fitted: false };
+  var waypoints = [], pickMode = true, nextIdx = 1;
+  var pick = null, pan = null, hoverWorld = null;
+  var teleop = { held: {}, timer: null, keyDir: {} };
+  var alarm = { ctx: null, timer: null, enabled: false };
+  var camStreaming = false, camFallback = false, camLoading = false, camRetryTimer = null, camFps = 8;
+  var presetsReady = false, lastIcErr = null, API_VERSION = 2;
+
+  function setToast(id, text) { $(id).textContent = text || ''; }
+  function describe(res, fallback) {
+    if (!res) return fallback;
+    if (res.message) return res.message;
+    return res.ok ? (fallback + ' 成功') : (fallback + ' 失败');
+  }
+  function readJson(res) {
+    return res.text().then(function (txt) {
+      try { return JSON.parse(txt); } catch (e) {
+        return { ok: false, message: 'HTTP ' + res.status + '：服务端返回了非 JSON 内容，控制台进程可能是旧版本，请重启 web_console' };
+      }
+    });
+  }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}) }).then(readJson, function (err) {
+        return { ok: false, message: '网络错误：' + err.message };
+      });
+  }
+
+  // ---------- map view ----------
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(canvas.clientWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  function worldToCell(x, y) {
+    return { c: (x - mapMeta.origin.x) / mapMeta.resolution,
+             r: mapMeta.height - (y - mapMeta.origin.y) / mapMeta.resolution };
+  }
+  function worldToScreen(x, y) {
+    var p = worldToCell(x, y);
+    return { x: view.ox + p.c * view.zoom, y: view.oy + p.r * view.zoom };
+  }
+  function screenToWorld(sx, sy) {
+    var c = (sx - view.ox) / view.zoom, r = (sy - view.oy) / view.zoom;
+    return { x: mapMeta.origin.x + c * mapMeta.resolution,
+             y: mapMeta.origin.y + (mapMeta.height - r) * mapMeta.resolution };
+  }
+  function fitMap() {
+    if (!mapMeta) return;
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    view.zoom = Math.min(cw / mapMeta.width, ch / mapMeta.height) * 0.95;
+    view.ox = (cw - mapMeta.width * view.zoom) / 2;
+    view.oy = (ch - mapMeta.height * view.zoom) / 2;
+    view.fitted = true;
+  }
+  function centerRobot() {
+    if (!mapMeta || !S || !S.pose) return;
+    var p = worldToCell(S.pose.x, S.pose.y);
+    view.ox = canvas.clientWidth / 2 - p.c * view.zoom;
+    view.oy = canvas.clientHeight / 2 - p.r * view.zoom;
+  }
+  function arrow(x, y, angle, size, fill) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-angle);
+    ctx.beginPath(); ctx.moveTo(size, 0); ctx.lineTo(-size * 0.7, size * 0.6);
+    ctx.lineTo(-size * 0.4, 0); ctx.lineTo(-size * 0.7, -size * 0.6); ctx.closePath();
+    ctx.fillStyle = fill; ctx.strokeStyle = '#0d1117'; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function drawWaypoints() {
+    if (!waypoints.length) return;
+    ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(47,129,247,.85)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    waypoints.forEach(function (w, i) {
+      var s = worldToScreen(w.x, w.y);
+      if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+    });
+    ctx.stroke(); ctx.restore();
+    waypoints.forEach(function (w, i) {
+      var s = worldToScreen(w.x, w.y);
+      arrow(s.x, s.y, w.yaw, 11, '#2f81f7');
+      ctx.fillStyle = '#e6e9ef'; ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillText(String(i + 1), s.x + 9, s.y - 9);
+    });
+  }
+  function drawTarget() {
+    var t = S && S.mission && S.mission.status && S.mission.status.target;
+    var st = S && S.mission && S.mission.status && S.mission.status.state;
+    if (!t || !st || st === 'IDLE' || st === 'COMPLETED' || st === 'CANCELLED' || st === 'FAILED') return;
+    var s = worldToScreen(t.x, t.y);
+    ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2);
+    ctx.strokeStyle = '#e3b341'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  function drawRobot() {
+    if (!S || !S.pose) return;
+    var s = worldToScreen(S.pose.x, S.pose.y);
+    var size = Math.max(8, Math.min(18, 0.45 / mapMeta.resolution * view.zoom));
+    arrow(s.x, s.y, S.pose.yaw, size, S.pose.age_sec > 2 ? '#8b949e' : '#3fb950');
+  }
+  function drawPick() {
+    if (pick) {
+      var s = worldToScreen(pick.x, pick.y);
+      var end = pick.yawWorld ? worldToScreen(pick.x + Math.cos(pick.yaw) * 0.6, pick.y + Math.sin(pick.yaw) * 0.6) : s;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(end.x, end.y);
+      ctx.strokeStyle = '#e3b341'; ctx.lineWidth = 2; ctx.stroke();
+      arrow(s.x, s.y, pick.yaw, 11, '#e3b341');
+    }
+  }
+  function draw() {
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    ctx.fillStyle = '#0a0d12'; ctx.fillRect(0, 0, cw, ch);
+    if (mapImg && mapMeta) {
+      ctx.imageSmoothingEnabled = view.zoom < 1;
+      ctx.drawImage(mapImg, view.ox, view.oy, mapMeta.width * view.zoom, mapMeta.height * view.zoom);
+      drawWaypoints(); drawTarget(); drawRobot(); drawPick();
+    } else {
+      ctx.fillStyle = '#6b7585'; ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('等待地图（/map）…', 20, 40);
+    }
+  }
+  function loadMap(meta) {
+    mapMeta = meta; mapVersion = meta.version;
+    var img = new Image();
+    img.onload = function () { mapImg = img; if (!view.fitted) fitMap(); draw(); };
+    img.src = '/api/map.png?v=' + meta.version;
+  }
+  function canvasPos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  canvas.addEventListener('wheel', function (e) {
+    if (!mapMeta) return;
+    e.preventDefault();
+    var p = canvasPos(e), factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    var next = Math.min(Math.max(view.zoom * factor, 0.05), 40);
+    view.ox = p.x - (p.x - view.ox) * (next / view.zoom);
+    view.oy = p.y - (p.y - view.oy) * (next / view.zoom);
+    view.zoom = next; draw();
+  }, { passive: false });
+  canvas.addEventListener('mousedown', function (e) {
+    if (!mapMeta) return;
+    var p = canvasPos(e);
+    if (e.button === 2 || e.button === 1) {
+      pan = { x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy };
+      canvas.classList.add('pan');
+    } else if (e.button === 0 && pickMode) {
+      var w = screenToWorld(p.x, p.y);
+      pick = { x: w.x, y: w.y, yaw: 0, sx: p.x, sy: p.y, yawWorld: false };
+    }
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (pan) {
+      view.ox = pan.ox + (e.clientX - pan.x); view.oy = pan.oy + (e.clientY - pan.y); draw(); return;
+    }
+    if (pick) {
+      var p = canvasPos(e);
+      if (Math.hypot(p.x - pick.sx, p.y - pick.sy) > 4) {
+        var w = screenToWorld(p.x, p.y);
+        pick.yaw = Math.atan2(w.y - pick.y, w.x - pick.x); pick.yawWorld = true;
+      }
+      draw();
+    }
+  });
+  window.addEventListener('mouseup', function () {
+    if (pan) { pan = null; canvas.classList.remove('pan'); }
+    if (pick) {
+      addWaypoint(pick.x, pick.y, pick.yawWorld ? pick.yaw : 0);
+      pick = null; draw();
+    }
+  });
+
+  // ---------- waypoints ----------
+  function addWaypoint(x, y, yaw) {
+    waypoints.push({ name: 'P' + nextIdx++, x: x, y: y, yaw: yaw, dwell: 0 });
+    renderWaypoints(); draw();
+  }
+  function renderWaypoints() {
+    var body = $('wpBody'); body.innerHTML = '';
+    waypoints.forEach(function (w, i) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + w.name + '</td>' +
+        '<td>' + w.x.toFixed(2) + '</td><td>' + w.y.toFixed(2) + '</td>' +
+        '<td>' + (w.yaw * 180 / Math.PI).toFixed(0) + '</td>' +
+        '<td><input type="number" min="0" step="0.5" value="' + w.dwell + '"></td>' +
+        '<td><button data-del="' + i + '">删</button></td>';
+      tr.querySelector('input').addEventListener('change', function (e) {
+        w.dwell = Math.max(0, parseFloat(e.target.value) || 0);
+      });
+      tr.querySelector('button').addEventListener('click', function () {
+        waypoints.splice(i, 1); renderWaypoints(); draw();
+      });
+      body.appendChild(tr);
+    });
+    $('wpEmpty').style.display = waypoints.length ? 'none' : '';
+  }
+  $('pickBtn').addEventListener('click', function () {
+    pickMode = !pickMode;
+    this.classList.toggle('on', pickMode);
+    this.textContent = pickMode ? '点选航点' : '仅平移';
+  });
+  $('bClear').addEventListener('click', function () {
+    waypoints = []; nextIdx = 1; renderWaypoints(); draw();
+  });
+  $('bRun').addEventListener('click', function () {
+    if (!waypoints.length) return setToast('wpToast', '请先添加航点');
+    setToast('wpToast', '正在下发…');
+    post('/api/mission/start', {
+      waypoints: waypoints.map(function (w) { return { x: w.x, y: w.y, yaw: w.yaw, dwell_sec: w.dwell, name: w.name }; }),
+      loop: $('loopChk').checked, temporary: $('tempChk').checked
+    }).then(function (res) { setToast('wpToast', describe(res, '下发任务')); refresh(); })
+      .catch(function (err) { setToast('wpToast', '下发失败：' + err); });
+  });
+  $('bExport').addEventListener('click', function () {
+    var data = JSON.stringify({ waypoints: waypoints, loop: $('loopChk').checked }, null, 2);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    a.download = 'waypoints.json'; a.click();
+  });
+  $('bImport').addEventListener('click', function () { $('importFile').click(); });
+  $('importFile').addEventListener('change', function () {
+    var file = this.files[0]; if (!file) return;
+    file.text().then(function (txt) {
+      var data = JSON.parse(txt), list = Array.isArray(data) ? data : data.waypoints;
+      if (!Array.isArray(list)) throw new Error('缺少 waypoints');
+      waypoints = list.map(function (w, i) {
+        return { name: w.name || ('P' + (i + 1)), x: Number(w.x), y: Number(w.y),
+                 yaw: Number(w.yaw || 0), dwell: Number(w.dwell_sec || w.dwell || 0) };
+      });
+      nextIdx = waypoints.length + 1;
+      if (data.loop !== undefined) $('loopChk').checked = !!data.loop;
+      renderWaypoints(); draw(); setToast('wpToast', '已导入 ' + waypoints.length + ' 个航点');
+    }).catch(function (err) { setToast('wpToast', '导入失败：' + err.message); });
+    this.value = '';
+  });
+
+  // ---------- mission & navigation controls ----------
+  function navCmd(action, toastId) {
+    var url = ['pause', 'resume', 'skip', 'cancel', 'emergency_stop', 'release_emergency_stop'].indexOf(action) >= 0
+      ? '/api/nav/command' : '/api/mission/command';
+    return post(url, { action: action }).then(function (res) {
+      setToast(toastId, describe(res, action)); refresh(); return res;
+    });
+  }
+  $('bPause').onclick = function () { navCmd('pause', 'missionToast'); };
+  $('bResume').onclick = function () { navCmd('resume', 'missionToast'); };
+  $('bSkip').onclick = function () { navCmd('skip', 'missionToast'); };
+  $('bCancel').onclick = function () { navCmd('cancel', 'missionToast'); };
+  $('bHome').onclick = function () { navCmd('return_home', 'missionToast'); };
+  $('bReset').onclick = function () { navCmd('reset', 'missionToast'); };
+
+  $('bEstop').onclick = function () { navCmd('emergency_stop', 'estopToast'); };
+  $('bRelease').onclick = function () { navCmd('release_emergency_stop', 'estopToast'); };
+  $('bTakeover').onclick = function () {
+    var active = !(S && S.control && S.control.teleop_active);
+    post('/api/teleop/control', { active: active, resume_navigation: false }).then(function (res) {
+      setToast('estopToast', describe(res, active ? '接管' : '释放接管')); refresh();
+    });
+  };
+
+  // ---------- teleop (hold buttons and keyboard) ----------
+  var DIRS = {
+    fwd: [1, 0, 0], back: [-1, 0, 0], left: [0, 1, 0], right: [0, -1, 0], tlft: [0, 0, 1], trt: [0, 0, -1]
+  };
+  var KEYS = { w: 'fwd', s: 'back', a: 'left', d: 'right', q: 'tlft', e: 'trt' };
+  function teleopVel() {
+    var lin = Math.max(0, Math.min(0.6, parseFloat($('vLin').value) || 0));
+    var ang = Math.max(0, Math.min(0.8, parseFloat($('vAng').value) || 0));
+    var vx = 0, vy = 0, vyaw = 0;
+    Object.keys(teleop.held).forEach(function (d) {
+      var v = DIRS[d]; vx += v[0] * lin; vy += v[1] * lin; vyaw += v[2] * ang;
+    });
+    return { vx: vx, vy: vy, vyaw: vyaw };
+  }
+  function sendTeleop() {
+    var v = teleopVel();
+    post('/api/teleop/cmd_vel', v).then(function (res) {
+      if (res && res.ok === false) setToast('estopToast', res.message || '遥控被拒绝');
+    }).catch(function () {});
+  }
+  function pressDir(d) {
+    if (!(S && S.control && S.control.teleop_active)) return setToast('estopToast', '请先开启人工接管');
+    teleop.held[d] = true;
+    if (!teleop.timer) { sendTeleop(); teleop.timer = setInterval(sendTeleop, 100); }
+  }
+  function releaseDir(d) {
+    delete teleop.held[d];
+    if (!Object.keys(teleop.held).length && teleop.timer) {
+      clearInterval(teleop.timer); teleop.timer = null;
+      post('/api/teleop/cmd_vel', { vx: 0, vy: 0, vyaw: 0 });
+    }
+  }
+  document.querySelectorAll('#pad button[data-dir]').forEach(function (btn) {
+    var d = btn.getAttribute('data-dir');
+    btn.addEventListener('pointerdown', function (e) { e.preventDefault(); pressDir(d); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+      btn.addEventListener(ev, function () { releaseDir(d); });
+    });
+  });
+  window.addEventListener('keydown', function (e) {
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    var d = KEYS[e.key.toLowerCase()];
+    if (d && !e.repeat) { e.preventDefault(); pressDir(d); }
+  });
+  window.addEventListener('keyup', function (e) {
+    var d = KEYS[e.key.toLowerCase()];
+    if (d) releaseDir(d);
+  });
+  window.addEventListener('blur', function () { Object.keys(teleop.held).forEach(releaseDir); });
+
+  // ---------- safety ----------
+  $('bForce').onclick = function () {
+    var on = !(S && S.safety && S.safety.force_monitor);
+    post('/api/safety/control', { force_monitor: on }).then(refresh);
+  };
+  $('bAck').onclick = function () { post('/api/safety/ack', { mute_sec: 60 }).then(refresh); };
+  $('bSafetyCfg').onclick = function () {
+    post('/api/safety/control', { window_sec: parseFloat($('winSec').value), stall_radius_m: parseFloat($('radM').value) })
+      .then(refresh);
+  };
+  function beepOnce() {
+    if (!alarm.ctx) alarm.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var o = alarm.ctx.createOscillator(), g = alarm.ctx.createGain();
+    o.frequency.value = 920; g.gain.value = 0.15;
+    o.connect(g); g.connect(alarm.ctx.destination); o.start(); o.stop(alarm.ctx.currentTime + 0.22);
+  }
+  $('bSound').onclick = function () {
+    alarm.enabled = !alarm.enabled;
+    this.textContent = alarm.enabled ? '关闭告警声' : '开启告警声';
+    this.classList.toggle('on', alarm.enabled);
+    if (alarm.enabled) beepOnce();
+  };
+  function updateAlarmSound(active) {
+    if (active && alarm.enabled && !alarm.timer) alarm.timer = setInterval(beepOnce, 1200);
+    if (!active && alarm.timer) { clearInterval(alarm.timer); alarm.timer = null; }
+  }
+
+  // ---------- camera ----------
+  function pollCamFrame() {
+    clearTimeout(camRetryTimer); camRetryTimer = null;
+    if (!(S && S.camera && S.camera.enabled)) { stopCamStream(); return; }
+    if (camLoading) return;
+    camLoading = true;
+    var img = $('cam'), t0 = Date.now();
+    img.onload = function () {
+      camLoading = false;
+      var wait = Math.max(15, Math.round(1000 / camFps) - (Date.now() - t0));
+      camRetryTimer = setTimeout(pollCamFrame, wait);
+    };
+    img.onerror = function () { camLoading = false; camRetryTimer = setTimeout(pollCamFrame, 500); };
+    img.src = '/api/camera/frame.jpg?t=' + t0;
+  }
+  function startCamStream() {
+    clearTimeout(camRetryTimer); camRetryTimer = null;
+    if (!(S && S.camera && S.camera.enabled)) { stopCamStream(); return; }
+    if (camFallback) { pollCamFrame(); return; }
+    var img = $('cam');
+    if (camStreaming && img.getAttribute('src')) return;
+    camStreaming = true;
+    img.onload = null;
+    img.onerror = function () {
+      camStreaming = false;
+      if (!(S && S.camera && S.camera.enabled)) return;
+      fetch('/api/camera/stream.mjpg', { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        if (r.status === 404) { camFallback = true; pollCamFrame(); }
+        else { camRetryTimer = setTimeout(startCamStream, 600); }
+      }).catch(function () { camRetryTimer = setTimeout(startCamStream, 800); });
+    };
+    img.src = '/api/camera/stream.mjpg?t=' + Date.now();
+  }
+  function stopCamStream() {
+    clearTimeout(camRetryTimer); camRetryTimer = null; camStreaming = false; camLoading = false;
+    var img = $('cam'); img.onload = null; img.onerror = null; img.removeAttribute('src'); img.style.display = 'none';
+  }
+  $('bCam').onclick = function () {
+    var on = !(S && S.camera && S.camera.enabled);
+    camFps = parseFloat($('fps').value) || 8;
+    if (!on) stopCamStream();
+    post('/api/camera/control', { enabled: on, fps: camFps }).then(function (res) {
+      if (S && res && res.camera) S.camera = res.camera;
+      if (on) startCamStream();
+      refresh();
+    });
+  };
+  $('fps').addEventListener('change', function () {
+    camFps = parseFloat(this.value) || 8;
+    post('/api/camera/control', { enabled: !!(S && S.camera && S.camera.enabled), fps: camFps });
+  });
+
+  // ---------- intercom ----------
+  function speak(text, volume) {
+    if (!text) return setToast('intercomToast', '请输入内容');
+    setToast('intercomToast', '播报中…');
+    post('/api/audio/speak_tts', { text: text, volume: volume || 100 }).then(function (res) {
+      setToast('intercomToast', describe(res, '播报'));
+    }).catch(function (err) { setToast('intercomToast', '播报失败：' + err); });
+  }
+  $('bSpeak').onclick = function () { speak($('ttsText').value.trim(), 100); };
+  $('ttsText').addEventListener('keydown', function (e) { if (e.key === 'Enter') speak(this.value.trim(), 100); });
+  var recorder = null, chunks = [];
+  $('bMic').onclick = function () {
+    if (recorder) { recorder.stop(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) return setToast('intercomToast', '浏览器不支持录音（需 HTTPS）');
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      chunks = []; recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var type = recorder.mimeType || 'audio/webm';
+        recorder = null; $('bMic').textContent = '录音';
+        var blob = new Blob(chunks, { type: type });
+        setToast('intercomToast', '上传录音…');
+        fetch('/api/audio/speak_raw?volume=100&mime=' + encodeURIComponent(type),
+          { method: 'POST', headers: { 'Content-Type': type }, body: blob })
+          .then(readJson)
+          .then(function (res) { setToast('intercomToast', describe(res, '录音播报')); });
+      };
+      recorder.start(); $('bMic').textContent = '停止录音';
+    }).catch(function (err) { setToast('intercomToast', '麦克风不可用：' + err.message); });
+  };
+  $('bFile').onclick = function () { $('audioFile').click(); };
+  $('audioFile').addEventListener('change', function () {
+    var file = this.files[0]; if (!file) return;
+    setToast('intercomToast', '上传音频…');
+    fetch('/api/audio/speak_raw?volume=100&mime=' + encodeURIComponent(file.type || 'audio/mpeg'),
+      { method: 'POST', headers: { 'Content-Type': file.type || 'audio/mpeg' }, body: file })
+      .then(readJson)
+      .then(function (res) { setToast('intercomToast', describe(res, '音频播报')); });
+    this.value = '';
+  });
+  function renderPresets(list) {
+    if (presetsReady || !list) return;
+    presetsReady = true;
+    var grid = $('presets');
+    list.forEach(function (text) {
+      var b = document.createElement('button');
+      b.textContent = text; b.title = text;
+      b.style.whiteSpace = 'normal'; b.style.textAlign = 'left';
+      b.onclick = function () { speak(text, 100); };
+      grid.appendChild(b);
+    });
+  }
+
+  // ---------- status rendering ----------
+  var STATE_TEXT = { IDLE: '空闲', NAVIGATING: '导航中', ARRIVED: '已到达', ALIGNING: '对准中', DWELLING: '停留中',
+    PAUSED: '已暂停', RETURNING_HOME: '返航中', COMPLETED: '已完成', CANCELLED: '已取消', FAILED: '失败',
+    RECOVERING: '恢复中' };
+  function render() {
+    var now = new Date();
+    $('clock').textContent = now.toLocaleTimeString();
+    if (!S) return;
+    $('verChip').hidden = S.api_version === API_VERSION;
+    var pose = S.pose;
+    $('pos').textContent = pose ? pose.x.toFixed(2) + ', ' + pose.y.toFixed(2) + ' m' : '--';
+    $('yaw').textContent = pose ? pose.yaw_deg.toFixed(1) + '°' : '--';
+    if (S.map) $('mapinfo').textContent = S.map.width + '×' + S.map.height + ' @ ' + S.map.resolution.toFixed(3) + ' m/格';
+    var loc = $('locChip');
+    loc.className = 'chip ' + (!S.map ? 'warn' : !pose ? 'bad' : pose.age_sec > 2 ? 'warn' : 'ok');
+    loc.textContent = !S.map ? '未收到地图' : !pose ? '无定位' : pose.age_sec > 2 ? '位姿过期' : '定位正常';
+
+    var m = S.mission || {}, st = m.status || {};
+    $('mState').textContent = STATE_TEXT[st.state] || st.state || '--';
+    $('mProg').textContent = st.progress_percent != null ? st.progress_percent.toFixed(0) + '%' : '--';
+    $('mIdx').textContent = st.total_waypoints ? (st.current_waypoint_idx + 1) + ' / ' + st.total_waypoints : '--';
+    $('mDist').textContent = st.distance_to_target_m != null ? st.distance_to_target_m.toFixed(2) + ' m' : '--';
+
+    var ctl = S.control || {};
+    var estop = $('estopChip'); estop.hidden = !ctl.estop_locked;
+    $('bTakeover').textContent = ctl.teleop_active ? '释放人工接管' : '开启人工接管';
+    $('bTakeover').classList.toggle('on', !!ctl.teleop_active);
+    $('teleopState').textContent = '接管：' + (ctl.teleop_active ? '开启（W/A/S/D/Q/E 或按钮）' : '关闭');
+
+    var saf = S.safety || {};
+    var alarmOn = !!saf.alarm;
+    $('alarmChip').hidden = !alarmOn;
+    $('alarmText').textContent = saf.alarm_message || '--';
+    $('safetyCard').classList.toggle('alarm', alarmOn);
+    $('bForce').textContent = '强制监测：' + (saf.force_monitor ? '开' : '关');
+    $('bForce').classList.toggle('on', !!saf.force_monitor);
+    updateAlarmSound(alarmOn && !saf.buzzer_muted);
+
+    var cam = S.camera || {};
+    $('bCam').textContent = cam.enabled ? '关闭相机' : '开启相机';
+    $('bCam').classList.toggle('on', !!cam.enabled);
+    if (!cam.enabled) $('camStatus').textContent = '相机关闭';
+    else if (!cam.frame_seq) $('camStatus').textContent = '已开启，等待图像：' + (cam.topic || '') +
+      ' 暂无数据（请检查驱动的 sendrgbcompressed 是否开启）';
+    else $('camStatus').textContent = '帧 ' + cam.frame_seq + ' · ' + (cam.fps || camFps) + ' FPS · 最近一帧 ' +
+      (cam.frame_age_sec != null ? cam.frame_age_sec.toFixed(1) + ' s 前' : '--') + ' · ' +
+      Math.round((cam.frame_size_bytes || 0) / 1024) + ' KB';
+    $('cam').style.display = cam.enabled && cam.frame_seq ? 'block' : 'none';
+    if (cam.enabled && !camStreaming) startCamStream();
+    else if (!cam.enabled && camStreaming) stopCamStream();
+
+    var ic = S.intercom || {};
+    if (ic.last_error && ic.last_error !== lastIcErr) {
+      lastIcErr = ic.last_error; setToast('intercomToast', '播报失败：' + ic.last_error);
+    }
+    renderPresets(ic.presets);
+  }
+  function refresh() {
+    return fetch('/api/state', { cache: 'no-store' }).then(readJson)
+      .then(function (data) {
+        online = true; S = data;
+        $('linkChip').className = 'chip ok'; $('linkChip').textContent = '已连接';
+        if (data.map && data.map.version !== mapVersion) loadMap(data.map);
+        render(); draw();
+      }).catch(function () {
+        online = false; $('linkChip').className = 'chip bad'; $('linkChip').textContent = '连接中断';
+      });
+  }
+
+  // ---------- navigation stack ----------
+  var navKey = '', recKey = '', topics = [], recSel = {}, opsTick = 0;
+  var NAV_STATE = { stopped: ['未运行', ''], starting: ['启动中…', 'warn'], running: ['运行中', 'ok'],
+    stopping: ['停止中…', 'warn'], failed: ['启动失败', 'bad'] };
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function fmtBytes(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+  function renderNav(sn) {
+    var st = NAV_STATE[sn.state] || [sn.state, ''];
+    $('navChip').textContent = st[0]; $('navChip').className = 'chip ' + st[1];
+    var key = (sn.maps || []).map(function (m) { return m.name + (m.reloc ? '*' : ''); }).join('|');
+    if (key !== navKey) {
+      navKey = key;
+      var sel = $('mapSel'), prev = sel.value;
+      sel.innerHTML = '';
+      (sn.maps || []).forEach(function (m) {
+        var o = document.createElement('option');
+        o.value = m.name; o.textContent = m.name + (m.reloc ? '（有重定位文件）' : '（无重定位文件）');
+        sel.appendChild(o);
+      });
+      if (prev) sel.value = prev;
+    }
+    if ((sn.sru_policies || []).length) {
+      var skey = sn.sru_policies.map(function (p) { return p.name + (p.available ? '' : '!'); }).join('|');
+      if (skey !== $('sruSel').dataset.key) {
+        $('sruSel').dataset.key = skey;
+        var prevS = $('sruSel').value;
+        $('sruSel').innerHTML = '';
+        sn.sru_policies.forEach(function (p) {
+          var o = document.createElement('option');
+          o.value = p.name;
+          o.textContent = p.name + (p.available ? '' : '（模型文件缺失）');
+          o.disabled = !p.available;
+          $('sruSel').appendChild(o);
+        });
+        if (prevS) $('sruSel').value = prevS;
+      }
+    }
+    $('sruRow').classList.toggle('hidden', $('plannerSel').value !== 'sru');
+    var busy = sn.state === 'starting' || sn.state === 'stopping';
+    if (sn.tmux === false) { $('navChip').textContent = '未安装 tmux'; $('navChip').className = 'chip bad'; }
+    $('bNavStart').disabled = busy || sn.state === 'running' || sn.tmux === false;
+    $('bNavStop').disabled = busy || sn.state === 'stopped' || sn.tmux === false;
+    var logEl = $('navLog'), lines = sn.log || [];
+    if (logEl.dataset.n !== String(lines.length) + '|' + (lines[lines.length - 1] || '')) {
+      logEl.dataset.n = String(lines.length) + '|' + (lines[lines.length - 1] || '');
+      logEl.innerHTML = lines.map(function (l) {
+        var cls = /FAIL|timed out|failed|ERROR|Error/.test(l) ? 'bad' : /\[OK\]/.test(l) ? 'ok' : '';
+        return '<span class="' + cls + '">' + esc(l) + '</span>';
+      }).join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+  $('plannerSel').addEventListener('change', function () {
+    $('sruRow').classList.toggle('hidden', this.value !== 'sru');
+  });
+  $('bNavStart').onclick = function () {
+    var map = $('mapSel').value, mode = $('modeSel').value, planner = $('plannerSel').value;
+    var sru = $('sruSel').value;
+    if (!map) return setToast('navToast', '请先选择地图');
+    if (planner === 'sru' && !sru) return setToast('navToast', '请选择 SRU 策略');
+    var planText = planner === 'sru' ? 'SRU 策略 ' + sru : 'NeuPAN';
+    if (!confirm('启动导航？\n地图：' + map + '\n规划器：' + planText + '\n模式：' + mode +
+        '\n将依次启动 odin、map_server 和导航栈。遥控器切入行走模式并拨至导航/释放控制权后即可直接运动。')) return;
+    post('/api/stack/start', { map: map, navigation_mode: mode, planner: planner, sru_policy: sru }).then(function (res) {
+      setToast('navToast', describe(res, '启动导航')); pollOps();
+    });
+  };
+  $('bNavStop').onclick = function () {
+    if (!confirm('停止导航？\n将关闭 ons2_sw01 会话并清理残留进程。机器人保持当前运动模式，请先用遥控器切换到安全模式。')) return;
+    post('/api/stack/stop', {}).then(function (res) { setToast('navToast', describe(res, '停止导航')); pollOps(); });
+  };
+
+  // ---------- bag recording ----------
+  var activePreset = '';
+  var DEFAULT_REC_PRESETS = {
+    light: { label: '轻量 (LIGHT)', topics: [
+      '/rosout_agg', '/rosout', '/cmd_vel', '/odin1/odometry', '/tf', '/tf_static',
+      '/scan_raw', '/scan', '/scan_360', '/scan_temporal_filter/trace', '/initial_path', '/inflated_map',
+      '/move_base_simple/goal', '/neupan/goal', '/neupan/arrive', '/neupan/replan',
+      '/neupan_plan', '/neupan_initial_path', '/neupan/control_trace', '/neupan/escape_trace',
+      '/neupan/recovery_request', '/neupan/recovery_command', '/neupan/replan_gate_shadow',
+      '/sw01_cmd_vel_bridge/cmd_sent', '/sw01_cmd_vel_bridge/control_trace',
+      '/sw01_cmd_vel_bridge/sdk_linked', '/sw01_cmd_vel_bridge/control_authority',
+      '/waypoint_manager/status', '/waypoint_manager/mission_feedback'
+    ]},
+    total: { label: '全量 (TOTAL)', topics: [
+      '/waypoint_manager/status', '/waypoint_manager/mission_feedback',
+      '/move_base_simple/goal', '/cmd_vel', '/cmd_vel/throttle',
+      '/odin1/odometry', '/tf', '/tf_static', '/scan_raw', '/scan', '/scan_360', '/scan_temporal_filter/trace',
+      '/odin1/cloud_slam', '/odin1/image/compressed', '/odin1/cloud_raw', '/imu', '/odin1/imu',
+      '/initial_path', '/neupan_initial_path', '/neupan_plan', '/robot_marker',
+      '/neupan/replan', '/neupan/arrive', '/neupan/stop',
+      '/neupan/nav_path/goal', '/neupan/nav_path/status', '/neupan/nav_path/feedback',
+      '/neupan/nav_path/result', '/neupan/nav_path/cancel',
+      '/map', '/inflated_map', '/fake_map', '/sliding_map', '/map_planner/result',
+      '/sw01_cmd_vel_bridge/sdk_linked', '/sw01_cmd_vel_bridge/control_authority',
+      '/neupan/control_trace', '/neupan/escape_trace',
+      '/neupan/recovery_request', '/neupan/recovery_command', '/neupan/replan_gate_shadow',
+      '/sw01_cmd_vel_bridge/cmd_sent', '/sw01_cmd_vel_bridge/control_trace',
+      '/rosout_agg', '/rosout'
+    ]}
+  };
+  function shortType(tp) {
+    return String(tp || '').replace(/^[^/]+\/(?:msg|srv|action)\//, '').replace(/^[^/]+\//, '');
+  }
+  function selectedTopicNames() {
+    return Object.keys(recSel).filter(function (n) { return !!recSel[n]; }).sort();
+  }
+  function updatePresetButtons() {
+    var btns = $('recPresets').querySelectorAll('button[data-preset]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].dataset.preset === activePreset);
+    }
+    $('recSelCount').textContent = '已选 ' + selectedTopicNames().length + (topics.length ? ' / ' + topics.length : '');
+  }
+  function applyPreset(key, preset) {
+    var finish = function () {
+      var names = {}; topics.forEach(function (t) { names[t.name] = true; });
+      recSel = {};
+      (preset.topics || []).forEach(function (n) {
+        if (!topics.length || names[n]) recSel[n] = true;
+      });
+      activePreset = key;
+      updatePresetButtons();
+      renderTopics(true);
+      setToast('recToast', '已切换预设「' + preset.label + '」，勾选 ' + selectedTopicNames().length + ' 个话题');
+    };
+    if (!topics.length) loadTopics().then(finish);
+    else finish();
+  }
+  function renderRecord(rs) {
+    if (rs.active) {
+      $('recChip').textContent = '录制中'; $('recChip').className = 'chip bad';
+      $('recInfo').textContent = '目录 ' + (rs.dir || '') + ' · 已录 ' + Math.round(rs.elapsed_sec) + ' s · ' +
+        fmtBytes(rs.size_bytes) + ' · 剩余空间 ' + fmtBytes(rs.free_bytes) + ' · ' + rs.topics.length + ' 个话题';
+    } else {
+      $('recChip').textContent = '未录制'; $('recChip').className = 'chip';
+      $('recInfo').textContent = '剩余空间 ' + fmtBytes(rs.free_bytes) + '，保存到 ' + '~/sw01_bag_recordings/';
+    }
+    if (rs.tmux === false) { $('recChip').textContent = '未安装 tmux'; $('recChip').className = 'chip bad'; }
+    $('bRecStart').disabled = !!rs.active || rs.tmux === false;
+    $('bRecStop').disabled = !rs.active || rs.tmux === false;
+    var presets = $('recPresets');
+    var mergedPresets = Object.assign({}, DEFAULT_REC_PRESETS, rs.presets || {});
+    var pKey = Object.keys(mergedPresets).join('|');
+    if (presets.dataset.key !== pKey) {
+      presets.dataset.key = pKey;
+      presets.innerHTML = '';
+      Object.keys(mergedPresets).forEach(function (key) {
+        var b = document.createElement('button');
+        b.dataset.preset = key;
+        b.textContent = mergedPresets[key].label;
+        b.onclick = function () { applyPreset(key, mergedPresets[key]); };
+        presets.appendChild(b);
+      });
+      var clr = document.createElement('button');
+      clr.textContent = '清空已选';
+      clr.onclick = function () {
+        recSel = {}; activePreset = '';
+        updatePresetButtons(); renderTopics(true);
+        setToast('recToast', '已清空所选话题');
+      };
+      presets.appendChild(clr);
+      updatePresetButtons();
+    }
+  }
+  function renderTopics(force) {
+    var filter = $('topicFilter').value.trim().toLowerCase();
+    var selList = selectedTopicNames();
+    var key = topics.map(function (t) { return t.name; }).join('|') + '#' + filter + '#' + selList.join('|');
+    updatePresetButtons();
+    if (!force && key === recKey) return;
+    recKey = key;
+    var list = $('topicList'); list.innerHTML = '';
+    topics.filter(function (t) { return !filter || t.name.toLowerCase().indexOf(filter) >= 0; })
+      .forEach(function (t) {
+        var row = document.createElement('label');
+        row.title = t.name + (t.types && t.types.length ? ' (' + t.types.join(', ') + ')' : '');
+        var box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!recSel[t.name];
+        box.onchange = function () {
+          if (box.checked) recSel[t.name] = true;
+          else delete recSel[t.name];
+          activePreset = '';
+          renderTopics(true);
+        };
+        row.appendChild(box);
+        var name = document.createElement('span'); name.className = 'tname'; name.textContent = t.name; row.appendChild(name);
+        var typ = document.createElement('span'); typ.className = 'type'; typ.textContent = (t.types || []).map(shortType).join(', ');
+        row.appendChild(typ);
+        if (t.heavy) { var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = '大'; row.appendChild(tag); }
+        list.appendChild(row);
+      });
+    if (!list.childElementCount) list.innerHTML = '<span class="muted">没有匹配的话题（导航栈未运行时话题可能为空，可在下方手动追加）</span>';
+  }
+  function loadTopics() {
+    return fetch('/api/record/topics', { cache: 'no-store' }).then(readJson).then(function (res) {
+      topics = res.topics || []; renderTopics(false);
+    }).catch(function () {});
+  }
+  $('topicFilter').addEventListener('input', function () { renderTopics(true); });
+  $('bTopicsRefresh').onclick = function () { loadTopics(); };
+  $('bRecStart').onclick = function () {
+    var names = Object.keys(recSel).filter(function (n) { return recSel[n]; });
+    var extra = $('recCustom').value.trim();
+    if (extra) names = names.concat(extra.split(/[\s,]+/).filter(Boolean));
+    if (!names.length) return setToast('recToast', '请选择至少一个话题');
+    var heavy = topics.filter(function (t) { return recSel[t.name] && t.heavy; }).map(function (t) { return t.name; });
+    var msg = '开始录包？\n话题 ' + names.length + ' 个。保存到 ~/sw01_bag_recordings/。';
+    if (heavy.length) msg += '\n注意：包含大体积话题（' + heavy.join('、') + '），文件增长较快。';
+    if (!confirm(msg)) return;
+    post('/api/record/start', { topics: names, name: $('recName').value.trim() }).then(function (res) {
+      var text = describe(res, '开始录包');
+      if (res.warnings && res.warnings.length) text += '（大体积：' + res.warnings.join('、') + '）';
+      setToast('recToast', text); pollOps();
+    });
+  };
+  $('bRecStop').onclick = function () {
+    if (!confirm('结束录包？数据会先写入磁盘，请等待提示完成。')) return;
+    post('/api/record/stop', {}).then(function (res) {
+      setToast('recToast', describe(res, '结束录包') + (res.size_bytes ? '，共 ' + fmtBytes(res.size_bytes) : ''));
+      pollOps();
+    });
+  };
+
+  function pollOps() {
+    fetch('/api/stack/state', { cache: 'no-store' }).then(readJson).then(renderNav).catch(function () {});
+    fetch('/api/record/state', { cache: 'no-store' }).then(readJson).then(renderRecord).catch(function () {});
+    if (++opsTick % 5 === 0) loadTopics();
+  }
+
+  $('center').addEventListener('click', centerRobot);
+  $('fit').addEventListener('click', function () { fitMap(); draw(); });
+  window.addEventListener('resize', resize);
+  renderWaypoints();
+  resize();
+  refresh();
+  setInterval(refresh, 300);
+  pollOps(); loadTopics();
+  setInterval(pollOps, 1000);
+})();
+</script>
+</body>
+</html>

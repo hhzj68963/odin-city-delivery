@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配送调度中心 · Odin City Delivery</title>
+<style>
+  :root { --bg:#0f1419; --panel:#161c24; --card:#1d2530; --line:#2a3340; --text:#e6e9ef; --muted:#8b96a5;
+    --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --accent:#2f81f7; --gold:#e3b341; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC",sans-serif; font-size:14px;
+    display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 18px; background:var(--panel);
+    border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:17px; }
+  header .sub { color:var(--muted); font-size:12px; }
+  .spacer { flex:1; }
+  a.btn { color:var(--text); text-decoration:none; background:#262f3b; border:1px solid #3a4454;
+    border-radius:6px; padding:7px 12px; font-size:12.5px; }
+  .metrics { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; padding:14px 18px; }
+  .metric { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .metric .label { color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .metric .value { font-size:26px; font-weight:700; }
+  .metric .value.gold { color:var(--gold); }
+  .metric .value.ok { color:var(--ok); }
+  .metric .value.acc { color:var(--accent); }
+  .main { display:grid; grid-template-columns:1.5fr 1fr; gap:14px; padding:0 18px 18px; flex:1; min-height:0; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px;
+    display:flex; flex-direction:column; min-height:0; }
+  .panel h2 { margin:0 0 10px; font-size:14px; color:var(--muted); font-weight:600;
+    display:flex; justify-content:space-between; align-items:center; }
+  .active-order { background:linear-gradient(135deg,#1a2b3d,#1d2530); border:1px solid var(--accent);
+    border-radius:10px; padding:16px; margin-bottom:12px; }
+  .active-order .oid { color:var(--accent); font-weight:700; font-size:15px; }
+  .route { display:flex; align-items:center; gap:10px; margin-top:12px; font-size:15px; }
+  .route .node { background:#262f3b; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  .route .arrow { color:var(--gold); font-size:20px; }
+  .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:600; }
+  .badge.PENDING{background:#3a3a20;color:var(--warn)} .badge.PICKING{background:#1a3350;color:var(--accent)}
+  .badge.DELIVERING{background:#3a2a1a;color:var(--warn)} .badge.DONE{background:#1a3a24;color:var(--ok)}
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th,td { padding:7px 6px; text-align:left; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; position:sticky; top:0; background:var(--card); }
+  .scroll { overflow-y:auto; flex:1; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; }
+  button { background:#262f3b; color:var(--text); border:1px solid #3a4454; border-radius:6px;
+    padding:8px 12px; font-size:12.5px; cursor:pointer; }
+  button:hover { background:#303b49; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .status-line { color:var(--muted); font-size:12px; margin-top:8px; font-family:ui-monospace,monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛵 配送调度中心</h1>
+  <span class="sub">Odin City Delivery · 仅 Odin1 单传感器 · Coco 配送小车 800×550×700mm</span>
+  <span class="spacer"></span>
+  <a class="btn" href="/">← 返回 ONS2 原生控制台</a>
+</header>
+
+<div class="metrics">
+  <div class="metric"><div class="label">已完成订单</div><div class="value ok" id="mDone">0</div></div>
+  <div class="metric"><div class="label">累计营收 (¥)</div><div class="value gold" id="mRev">0</div></div>
+  <div class="metric"><div class="label">行驶里程 (m)</div><div class="value acc" id="mDist">0</div></div>
+  <div class="metric"><div class="label">待接订单</div><div class="value" id="mPending">0</div></div>
+  <div class="metric"><div class="label">机器人状态</div><div class="value" id="mState" style="font-size:18px">--</div></div>
+</div>
+
+<div class="main">
+  <div class="panel">
+    <h2>实时订单队列 <span class="controls">
+      <button class="primary" onclick="order('new')">+ 新订单</button>
+      <button onclick="order('dispatch')">立即派单</button>
+      <button id="autoBtn" onclick="order('auto_toggle')">自动接单：开</button>
+    </span></h2>
+    <div class="active-order" id="activeBox">
+      <div style="color:var(--muted);font-size:12px">当前配送任务</div>
+      <div id="activeDetail" style="color:var(--muted);margin-top:8px">暂无进行中的订单</div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>订单号</th><th>商家 → 顾客</th><th>商品</th><th>金额</th><th>状态</th></tr></thead>
+        <tbody id="orderRows"></tbody>
+      </table>
+    </div>
+    <div class="status-line" id="statusLine">--</div>
+  </div>
+
+  <div class="panel">
+    <h2>运行说明</h2>
+    <div style="line-height:1.9;color:var(--muted);font-size:13px">
+      <p>🤖 <b style="color:var(--text)">载体</b>：Coco 风格小型轮式配送机器人，车身 800×550×700 mm，差速底盘（不可侧移）。</p>
+      <p>👁️ <b style="color:var(--text)">感知</b>：<b style="color:var(--accent)">仅 Odin1 一个传感器</b>——90° 前向深度相机（40 射线，0.2–8 m），无激光雷达、无 GPS、无环视相机。</p>
+      <p>🧭 <b style="color:var(--text)">导航</b>：A* 全局路径（对应 ONS2 map_planner）+ 前向深度安全修正（对应 NeuPAN/SRU 局部层），卡死自动脱困。</p>
+      <p>📦 <b style="color:var(--text)">业务</b>：订单自动生成 → 接单 → 到店取餐 → 配送 → 送达，映射为 ONS2 多航点任务（取餐点/送达点）。</p>
+      <p>🌐 <b style="color:var(--text)">控制台</b>：本页为业务看板；<a href="/" style="color:var(--accent)">ONS2 原生控制台</a>可直接点选航点、急停、遥控、切换规划器。</p>
+    </div>
+    <div style="margin-top:auto">
+      <h2>车辆姿态</h2>
+      <div class="status-line" id="poseLine">--</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var API='/api/state', autoMode=true;
+var STATE={IDLE:'空闲',NAVIGATING:'导航中',DWELLING:'停留中',PAUSED:'已暂停',RECOVERING:'脱困中',COMPLETED:'已完成',CANCELLED:'已取消'};
+function fmt(n,d){return Number(n||0).toFixed(d==null?1:d)}
+function refresh(){
+  fetch(API,{cache:'no-store'}).then(function(r){return r.json()}).then(function(S){
+    var biz=S.system_health.delivery, st=S.mission.status;
+    document.getElementById('mDone').textContent=biz.completed;
+    document.getElementById('mRev').textContent=fmt(biz.revenue,0);
+    document.getElementById('mDist').textContent=fmt(biz.distance_m,0);
+    document.getElementById('mPending').textContent=biz.orders.filter(function(o){return o.status==='PENDING'}).length;
+    document.getElementById('mState').textContent=STATE[st.state]||st.state;
+    autoMode=biz.auto_mode!==false;
+    document.getElementById('autoBtn').textContent='自动接单：'+(autoMode?'开':'关');
+    var act=biz.active_order;
+    if(act){
+      document.getElementById('activeDetail').innerHTML=
+        '<span class="oid">'+act.id+'</span> &nbsp; <span class="badge '+act.status+'">'+act.status+'</span>'+
+        '<div class="route"><span class="node">📍 '+act.shop_name+'</span><span class="arrow">→</span>'+
+        '<span class="node">🏠 '+act.customer_name+'</span></div>'+
+        '<div style="color:var(--muted);font-size:12px;margin-top:8px">'+act.items+' · ¥'+act.amount+'</div>';
+    } else {
+      document.getElementById('activeDetail').textContent='暂无进行中的订单（机器人空闲或配送刚完成）';
+    }
+    var rows=biz.orders.map(function(o){
+      return '<tr><td>'+o.id+'</td><td>'+o.shop_name+' → '+o.customer_name+'</td><td>'+o.items+
+        '</td><td>¥'+o.amount+'</td><td><span class="badge '+o.status+'">'+o.status+'</span></td></tr>';
+    }).join('');
+    document.getElementById('orderRows').innerHTML=rows;
+    document.getElementById('statusLine').textContent=
+      '任务状态: '+st.state+' | 航点 '+(st.total_waypoints?(st.current_waypoint_idx+1)+'/'+st.total_waypoints:'--')+
+      ' | 距目标 '+fmt(st.distance_to_target_m,2)+' m | 碰撞 '+biz.collisions;
+    document.getElementById('poseLine').textContent=
+      'x='+fmt(S.pose.x,2)+'  y='+fmt(S.pose.y,2)+'  yaw='+fmt(S.pose.yaw_deg,1)+'°';
+  }).catch(function(){});
+}
+function order(action){
+  if(action==='auto_toggle') action=autoMode?'auto_off':'auto_on';
+  fetch('/api/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action})})
+    .then(function(r){return r.json()}).then(refresh);
+}
+setInterval(refresh,600); refresh();
+</script>
+</body>
+</html>
