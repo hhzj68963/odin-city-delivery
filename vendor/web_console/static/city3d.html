@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L4 城市配送仿真 · 3D 视图</title>
+<style>
+  :root{--bg:#0f1419;--panel:#161c24;--card:#1d2530;--line:#2a3340;--text:#e6e9ef;--muted:#8b96a5;
+    --ok:#3fb950;--warn:#e3b341;--bad:#f85149;--accent:#2f81f7;}
+  *{box-sizing:border-box}
+  body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC",sans-serif;font-size:13px;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:16px}
+  .sub{color:var(--muted);font-size:11.5px}
+  .spacer{flex:1}
+  a.btn{color:var(--text);text-decoration:none;background:#262f3b;border:1px solid #3a4454;border-radius:6px;padding:6px 10px;font-size:12px}
+  .main{display:grid;grid-template-columns:1fr 310px;gap:12px;padding:12px;flex:1;min-height:0}
+  .stage{background:var(--card);border:1px solid var(--line);border-radius:10px;position:relative;min-height:0;overflow:hidden}
+  canvas{width:100%;height:100%;display:block;cursor:crosshair}
+  .hint{position:absolute;left:10px;bottom:10px;background:rgba(13,17,23,.82);border:1px solid var(--line);border-radius:6px;padding:6px 9px;color:var(--muted);font-size:11.5px;pointer-events:none}
+  .side{display:flex;flex-direction:column;gap:10px;min-height:0}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;display:flex;flex-direction:column;min-height:0}
+  .panel h2{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600}
+  .row{display:flex;gap:6px;align-items:center;margin-bottom:7px}
+  input{width:100%;background:#111923;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:6px 8px;font-size:12px}
+  button{background:#262f3b;color:var(--text);border:1px solid #3a4454;border-radius:6px;padding:6px 9px;font-size:11.5px;cursor:pointer}
+  button:hover{background:#303b49}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{color:var(--bad)}
+  .list{overflow-y:auto;flex:1;min-height:60px}
+  .item{background:#111923;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:11.5px;display:flex;align-items:center;gap:6px}
+  .tag{padding:1px 6px;border-radius:999px;font-size:10px;background:#1a3350;color:var(--accent)}
+  .tag.warn{background:#3a2a1a;color:var(--warn)}
+  .tag.ok{background:#1a3a24;color:var(--ok)}
+  .tag.bad{background:#3a1a1a;color:var(--bad)}
+  .status{color:var(--muted);font-size:11px;font-family:ui-monospace,monospace;margin-top:6px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px}
+  .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>L4 城市配送仿真 · 3D 视图</h1>
+  <span class="sub">右侧通行 / 红绿灯 / 斑马线让行 / 单 Odin1 深度感知 / 坐标任务队列</span>
+  <span class="spacer"></span>
+  <a class="btn" href="/">ONS2 原生控制台</a>
+  <a class="btn" href="/delivery">配送调度看板</a>
+</header>
+<div class="main">
+  <div class="stage">
+    <canvas id="scene" width="900" height="520"></canvas>
+    <div class="hint">点击地图任意位置下发坐标任务；绿色为当前任务，橙色为排队任务</div>
+  </div>
+  <div class="side">
+    <div class="panel">
+      <h2>下发坐标任务</h2>
+      <div class="row">
+        <input id="ix" type="number" step="0.1" placeholder="X (m)">
+        <input id="iy" type="number" step="0.1" placeholder="Y (m)">
+        <button class="primary" id="addBtn">下发</button>
+      </div>
+      <div class="row"><button id="clearBtn">清空队列</button><span class="status" id="queueCount">队列 0</span></div>
+      <div class="list" id="taskList"></div>
+      <div class="status" id="taskStatus">当前无任务</div>
+    </div>
+    <div class="panel">
+      <h2>Odin1 障碍识别</h2>
+      <div class="list" id="detectList"></div>
+      <div class="legend">
+        <span><i class="sw" style="background:#3fb950"></i>远</span>
+        <span><i class="sw" style="background:#e3b341"></i>中</span>
+        <span><i class="sw" style="background:#f85149"></i>近</span>
+        <span><i class="sw" style="background:#2f81f7"></i>机器人</span>
+      </div>
+      <div class="status" id="trafficStatus">交通状态：--</div>
+    </div>
+  </div>
+</div>
+<script>
+var CITY=null, STATE=null, SCALE=10, KX=SCALE*0.86, KY=SCALE*0.42, KZ=SCALE*0.85;
+var OX=450, OY=265, cv=document.getElementById('scene'), ctx=cv.getContext('2d');
+var TYPE_NAME={building:'建筑墙体',pedestrian:'行人',hand_cart:'手推车',traffic_cone:'交通锥',barrier:'路障',parked_scooter:'停放滑板车',trash_bin:'垃圾桶',map_boundary:'地图边界'};
+function bizData(){return (STATE&&STATE.system_health&&STATE.system_health.delivery)||(STATE&&STATE.business)||{};}
+function proj(x,y,z){return [OX+(x-y)*KX, OY+(x+y)*KY-(z||0)*KZ];}
+function unproj(sx,sy){var u=(sx-OX)/KX, v=(sy-OY)/KY; return [(u+v)/2,(v-u)/2];}
+function poly(pts,fill,stroke,lw){ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(var i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||1;ctx.stroke();}}
+function line(a,b,color,lw){ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.strokeStyle=color;ctx.lineWidth=lw||1;ctx.stroke();}
+function box(cx,cy,yaw,len,wid,h,top,sideA,sideB,z0){
+  var c=Math.cos(yaw),s=Math.sin(yaw),dx=len/2,dy=wid/2,z=z0||0;
+  var local=[[-dx,-dy],[dx,-dy],[dx,dy],[-dx,dy]];
+  var b=local.map(function(p){return proj(cx+p[0]*c-p[1]*s,cy+p[0]*s+p[1]*c,z);});
+  var t=local.map(function(p){return proj(cx+p[0]*c-p[1]*s,cy+p[0]*s+p[1]*c,z+h);});
+  poly([b[1],b[2],t[2],t[1]],sideA);
+  poly([b[2],b[3],t[3],t[2]],sideB);
+  poly([t[0],t[1],t[2],t[3]],top);
+}
+function drawGround(){
+  var W=CITY.width_m,H=CITY.height_m;
+  poly([proj(0,0,0),proj(W,0,0),proj(W,H,0),proj(0,H,0)],'#121820','#2a3340',1);
+  ctx.save();ctx.strokeStyle='rgba(139,150,165,0.10)';ctx.lineWidth=1;
+  for(var x=0;x<=W;x+=2)line(proj(x,0,0),proj(x,H,0),'rgba(139,150,165,0.10)',1);
+  for(var y=0;y<=H;y+=2)line(proj(0,y,0),proj(W,y,0),'rgba(139,150,165,0.10)',1);
+  ctx.restore();
+  (CITY.h_roads||[]).forEach(function(ry){poly([proj(0,ry-1.6,0),proj(W,ry-1.6,0),proj(W,ry+1.6,0),proj(0,ry+1.6,0)],'#29313c');});
+  (CITY.v_roads||[]).forEach(function(rx){poly([proj(rx-1.6,0,0),proj(rx+1.6,0,0),proj(rx+1.6,H,0),proj(rx-1.6,H,0)],'#29313c');});
+  var o=CITY.lane_offset||0.8;
+  (CITY.h_roads||[]).forEach(function(ry){ctx.setLineDash([9,9]);line(proj(0,ry-o,0),proj(W,ry-o,0),'rgba(230,233,239,.35)',1);line(proj(0,ry+o,0),proj(W,ry+o,0),'rgba(230,233,239,.35)',1);});
+  (CITY.v_roads||[]).forEach(function(rx){ctx.setLineDash([9,9]);line(proj(rx-o,0,0),proj(rx-o,H,0),'rgba(230,233,239,.35)',1);line(proj(rx+o,0,0),proj(rx+o,H,0),'rgba(230,233,239,.35)',1);});
+  ctx.setLineDash([]);
+  (CITY.crosswalks||[]).forEach(function(cw){
+    for(var i=0;i<5;i++){
+      if(cw.axis==='NS'){var yy=cw.y-cw.d/2+(i+.5)*cw.d/5;poly([proj(cw.x-cw.w/2,yy-.07,0),proj(cw.x+cw.w/2,yy-.07,0),proj(cw.x+cw.w/2,yy+.07,0),proj(cw.x-cw.w/2,yy+.07,0)],'rgba(230,233,239,.55)');}
+      else{var xx=cw.x-cw.w/2+(i+.5)*cw.w/5;poly([proj(xx-.07,cw.y-cw.d/2,0),proj(xx+.07,cw.y-cw.d/2,0),proj(xx+.07,cw.y+cw.d/2,0),proj(xx-.07,cw.y+cw.d/2,0)],'rgba(230,233,239,.55)');}
+    }
+  });
+}
+function drawBuildings(){
+  (CITY.buildings||[]).slice().sort(function(a,b){return (a.x+a.y)-(b.x+b.y);}).forEach(function(b){
+    box(b.x+b.w/2,b.y+b.d/2,0,b.w,b.d,b.h,'#2d3948','#1c2632','#222e3b');
+  });
+}
+function drawLights(){
+  (CITY.traffic_lights||[]).forEach(function(l){
+    var ns=l.phase==='NS';
+    var p=proj(l.x,l.y,0),top=proj(l.x,l.y,1.6);
+    line(p,top,'#6b7480',2);
+    var a=proj(l.x-.28,l.y-.28,1.6),b=proj(l.x+.28,l.y+.28,1.6);
+    ctx.fillStyle=ns?'#3fb950':'#f85149';ctx.beginPath();ctx.arc(a[0],a[1],4,0,6.283);ctx.fill();
+    ctx.fillStyle=ns?'#f85149':'#3fb950';ctx.beginPath();ctx.arc(b[0],b[1],4,0,6.283);ctx.fill();
+  });
+}
+function drawObstacles(){
+  (CITY.static_obstacles||[]).forEach(function(o){
+    var c=o.kind==='traffic_cone'?'#e3b341':(o.kind==='barrier'?'#f85149':'#8b96a5');
+    box(o.x,o.y,0,o.radius*2,o.radius*2,o.height||0.6,c,'#6b5420','#55431c');
+  });
+}
+function drawActors(){
+  var acts=(STATE&&STATE.sensing&&STATE.sensing.actors)||[];
+  acts.forEach(function(a){
+    var p=proj(a.x,a.y,0),q=proj(a.x,a.y,1.1);
+    line(p,q,'#e3b341',2);
+    ctx.fillStyle=a.kind==='pedestrian'?'#f85149':'#e3b341';
+    ctx.beginPath();ctx.arc(q[0],q[1],4,0,6.283);ctx.fill();
+  });
+}
+function drawTasks(){
+  if(!STATE)return;
+  var biz=bizData(),tasks=biz.tasks||{};
+  (tasks.queued||[]).forEach(function(t,k){
+    var p=proj(t.x,t.y,0),q=proj(t.x,t.y,1.0);
+    line(p,q,'#e3b341',2);
+    ctx.fillStyle='#e3b341';ctx.beginPath();ctx.arc(q[0],q[1],5,0,6.283);ctx.fill();
+    ctx.fillStyle='#e6e9ef';ctx.font='10px sans-serif';ctx.fillText(t.id,q[0]+6,q[1]-4);
+  });
+  var act=tasks.active;
+  if(act){var p=proj(act.x,act.y,0),q=proj(act.x,act.y,1.2);line(p,q,'#3fb950',2);ctx.fillStyle='#3fb950';ctx.beginPath();ctx.arc(q[0],q[1],6,0,6.283);ctx.fill();}
+}
+function drawRobot(){
+  if(!STATE)return;
+  var pose=STATE.pose,sen=STATE.sensing||{},nav=STATE.navigation||{};
+  (nav.path||[]).forEach(function(p,i){if(i){var a=proj(nav.path[i-1][0],nav.path[i-1][1],0.04),b=proj(p[0],p[1],0.04);line(a,b,'rgba(47,129,247,.75)',2);}});
+  var depth=sen.depth||[],n=depth.length;
+  if(n>1){
+    var base=proj(pose.x,pose.y,0.05);
+    for(var i=0;i<n;i++){
+      var th=(-0.5+i/(n-1))*Math.PI/2+pose.yaw;
+      var d=Math.max(0.2,Math.min(8,depth[i]));
+      var e=proj(pose.x+Math.cos(th)*d,pose.y+Math.sin(th)*d,0.05);
+      line(base,e,d<1?'rgba(248,81,73,.7)':(d<2.5?'rgba(227,179,65,.6)':'rgba(63,185,80,.4)'),1);
+    }
+  }
+  box(pose.x,pose.y,pose.yaw,0.80,0.55,0.70,'#2f81f7','#1d4f87','#245f9e',0.02);
+  var fx=pose.x+Math.cos(pose.yaw)*0.40,fy=pose.y+Math.sin(pose.yaw)*0.40;
+  box(fx,fy,pose.yaw,0.10,0.18,0.12,'#e6e9ef','#8b96a5','#aab3c0',0.56);
+  var p=proj(pose.x,pose.y,0.9);
+  ctx.fillStyle='#e6e9ef';ctx.font='11px sans-serif';ctx.fillText('Odin1 L4',p[0]+8,p[1]-6);
+}
+function draw(){
+  if(!CITY)return;
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,0,cv.width,cv.height);
+  drawGround();drawBuildings();drawLights();drawObstacles();drawActors();drawTasks();drawRobot();
+}
+function refresh(){
+  Promise.all([fetch('/api/city',{cache:'no-store'}).then(function(r){return r.json()}),fetch('/api/state',{cache:'no-store'}).then(function(r){return r.json()})])
+  .then(function(a){CITY=a[0];STATE=a[1];renderPanels();}).catch(function(){});
+}
+function renderPanels(){
+  var biz=bizData(),tasks=biz.tasks||{};
+  document.getElementById('queueCount').textContent='队列 '+(tasks.queued||[]).length;
+  document.getElementById('taskList').innerHTML=(tasks.queued||[]).map(function(t){
+    return '<div class="item"><span class="tag warn">'+t.id+'</span><span>'+t.name+' ('+t.x+', '+t.y+')</span><span class="spacer"></span><button onclick="removeTask(\''+t.id+'\')">删</button></div>';
+  }).join('')||'<div class="status">队列为空，点击地图下发任务</div>';
+  document.getElementById('taskStatus').textContent=tasks.active?('执行中：'+tasks.active.id+' '+tasks.active.name):'当前无任务';
+  var det=(STATE.sensing&&STATE.sensing.detections)||[];
+  document.getElementById('detectList').innerHTML=det.slice().sort(function(a,b){return a.distance-b.distance;}).map(function(d){
+    var cls=d.distance<1?'bad':(d.distance<2.5?'warn':'ok');
+    return '<div class="item"><span class="tag '+cls+'">'+TYPE_NAME[d.type]+'</span><span>'+d.distance+' m · 射线 '+d.ray+'</span></div>';
+  }).join('')||'<div class="status">前方未识别到障碍</div>';
+  var nav=STATE.navigation||{};
+  document.getElementById('trafficStatus').textContent='交通状态：'+(nav.traffic_reason||'GO')+' | 规划器：'+(nav.planner||'--');
+}
+function addTask(x,y){
+  fetch('/api/task',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'add',x:x,y:y,kind:'POINT'})})
+  .then(function(r){return r.json()}).then(refresh);
+}
+function removeTask(id){fetch('/api/task',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'remove',id:id})}).then(function(r){return r.json()}).then(refresh);}
+cv.addEventListener('click',function(e){
+  var rect=cv.getBoundingClientRect();
+  var sx=(e.clientX-rect.left)*cv.width/rect.width, sy=(e.clientY-rect.top)*cv.height/rect.height;
+  var p=unproj(sx,sy);
+  if(p[0]>=0&&p[0]<=(CITY?CITY.width_m:32)&&p[1]>=0&&p[1]<=(CITY?CITY.height_m:26))addTask(p[0],p[1]);
+});
+document.getElementById('addBtn').onclick=function(){var x=parseFloat(document.getElementById('ix').value),y=parseFloat(document.getElementById('iy').value);if(!isNaN(x)&&!isNaN(y))addTask(x,y);};
+document.getElementById('clearBtn').onclick=function(){fetch('/api/task',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'clear'})}).then(function(r){return r.json()}).then(refresh);};
+setInterval(refresh,500);setInterval(draw,100);refresh();
+</script>
+</body>
+</html>
